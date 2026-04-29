@@ -154,6 +154,10 @@ class PdoMaps(Mapping):
         :param pdo_node:
         :param cob_base:
         """
+        # store offsets so external CANopen record IDs can be resolved
+        self.com_offset = com_offset
+        self.map_offset = map_offset
+        self.cob_base = cob_base
         self.maps: dict[int, PdoMap] = {}
         for map_no in range(512):
             if com_offset + map_no in pdo_node.node.object_dictionary:
@@ -167,7 +171,25 @@ class PdoMaps(Mapping):
                 self.maps[map_no + 1] = new_map
 
     def __getitem__(self, key: int) -> PdoMap:
-        return self.maps[key]
+        # Resolve a requested key to the internal 1-based PDO map index.
+        # Accept either the internal 1-based index or the external mapping parameter (e.g. 0x1600).
+
+        if not isinstance(key, int):
+            raise KeyError(f"PdoMaps: invalid key type {type(key)}")
+        if key == 0:
+            raise KeyError("PDO index zero requested for 1-based sequence")
+
+        # If the caller passed an external mapping parameter (e.g. 0x1600),
+        # translate it to the internal 1-based index
+        if self.map_offset is not None and self.map_offset <= key <= self.map_offset + 511:
+            internal = (key - self.map_offset) + 1
+            return self.maps[internal]
+
+        # Otherwise accept the internal 1-based index
+        if 0 < key <= 512:
+            return self.maps[key]
+
+        raise KeyError(f"PdoMaps: {key} not found")
 
     def __iter__(self) -> Iterator[int]:
         return iter(self.maps)
